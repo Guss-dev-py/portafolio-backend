@@ -35,6 +35,10 @@ de contacto sigue funcionando y los mensajes se leen en `/admin/mensajes`; lo
 - Portfolio: `http://localhost:8080`
 - Admin: `http://localhost:8080/admin/login`
 
+Una instalación nueva arranca **con los proyectos ya cargados**: el script
+aplica `database/seed/` cuando la base está vacía. Ver
+[Contenido inicial](#contenido-inicial).
+
 El mismo comando sirve para actualizar: `git pull && ./deploy.sh`. Es
 idempotente — si ya existe el `.env` lo respeta y no vuelve a preguntar nada.
 Termina recién cuando `/api/health` responde `db:ok` **atravesando nginx**, que
@@ -46,6 +50,7 @@ ENV_FILE=.env.prod ./deploy.sh                       # otro archivo de entorno
 SKIP_BUILD=1 ./deploy.sh                             # levantar sin reconstruir
 FRONTEND_CONTEXT=../portafolio-frontend ./deploy.sh  # usar un checkout local del frontend
 FRONTEND_REF=alguna-rama ./deploy.sh                 # construir otra rama del frontend
+SKIP_SEED=1 ./deploy.sh                              # no cargar el contenido inicial
 docker compose logs -f                               # seguir los logs
 docker compose down                                  # parar todo
 ```
@@ -93,6 +98,37 @@ por nginx. En un VPS eso evita exponer la API sin proxy.
 Todas las imágenes son alpine. El frontend es multi-stage: `node:20-alpine`
 compila y `nginx-alpine` sirve, así que los `node_modules` no viajan (**76 MB**
 la imagen final).
+
+---
+
+## Contenido inicial
+
+Las migraciones crean el **esquema**, no el contenido. Sin esto, una instalación
+nueva levanta con la sección de proyectos vacía — la base es un volumen de
+Docker y no viaja con el repo.
+
+`database/seed/` cubre esa diferencia:
+
+| Archivo | Qué es |
+|---|---|
+| `projects.sql` | Los proyectos que se muestran en la sección 02, con `ON CONFLICT DO NOTHING` |
+| `uploads/*.webp` | Las imágenes que esos registros referencian |
+
+`deploy.sh` lo aplica **solo si la tabla `projects` está vacía**, así que un
+stack en uso nunca se pisa. Las imágenes se copian al volumen `uploads`, que es
+donde escribe el admin al subir una desde el panel. `SKIP_SEED=1` lo desactiva.
+
+Deliberadamente **no** incluye `messages`, `audit_log` ni `admin_users`: son
+datos privados y no tienen por qué viajar en el repo.
+
+Para regenerarlo desde una base con contenido:
+
+```bash
+docker compose exec -T postgres pg_dump -U portfolio_user -d portfolio \
+  --data-only --column-inserts --table=projects --no-owner | grep '^INSERT'
+```
+
+Y copiar las imágenes que los registros referencien a `database/seed/uploads/`.
 
 ---
 

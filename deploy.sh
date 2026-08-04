@@ -286,7 +286,39 @@ curl -sf "$URL" >/dev/null 2>&1 || die "La API responde pero el sitio no. Ver: d
 
 ok "API conectada a la base y sitio sirviendo"
 
-# ── 7. Resumen ────────────────────────────────────────────────────
+# ── 7. Contenido inicial ──────────────────────────────────────────
+# Las migraciones crean el ESQUEMA, no el contenido: una instalación nueva
+# levantaba con la sección de proyectos vacía. Acá se carga el contenido público
+# del portfolio para que el sitio se vea completo desde el primer arranque.
+#
+# Solo corre si la tabla está vacía, así que un stack en uso no se pisa nunca.
+# SKIP_SEED=1 lo desactiva (por ejemplo si vaciaste los proyectos a propósito).
+if [ "${SKIP_SEED:-0}" != "1" ] && [ -f database/seed/projects.sql ]; then
+  COUNT=$(dc exec -T postgres psql -U portfolio_user -d portfolio -tAc \
+    'SELECT count(*) FROM projects;' 2>/dev/null | tr -d '\r ' || true)
+  if [ "$COUNT" = "0" ]; then
+    step "Cargando el contenido inicial"
+    dc exec -T postgres psql -U portfolio_user -d portfolio -q < database/seed/projects.sql \
+      || die "Falló la carga del seed. El stack está arriba; revisá database/seed/projects.sql"
+
+    # Las imágenes van al volumen `uploads` — el mismo lugar donde escribe el
+    # admin al subir una desde el panel. Se reasigna el dueño a `node` (uid
+    # 1000) porque `docker cp` escribe como root y el backend no lo es.
+    if [ -d database/seed/uploads ]; then
+      for img in database/seed/uploads/*; do
+        [ -f "$img" ] || continue
+        dc cp "$img" "backend:/app/uploads/$(basename "$img")" >/dev/null 2>&1 || true
+      done
+      dc exec -T --user root backend chown -R node:node /app/uploads >/dev/null 2>&1 || true
+    fi
+
+    SEEDED=$(dc exec -T postgres psql -U portfolio_user -d portfolio -tAc \
+      'SELECT count(*) FROM projects;' 2>/dev/null | tr -d '\r ')
+    ok "$SEEDED proyectos cargados con sus imágenes"
+  fi
+fi
+
+# ── 8. Resumen ────────────────────────────────────────────────────
 step "Listo"
 printf '  Portfolio : %s%s%s\n' "$BOLD" "$URL" "$RESET"
 printf '  Admin     : %s%s/admin/login%s\n' "$BOLD" "$URL" "$RESET"
