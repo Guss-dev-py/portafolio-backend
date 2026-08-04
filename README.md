@@ -1,231 +1,169 @@
-# Augusto Freire — Portafolio Personal
+# Portafolio — Backend e infraestructura
 
-Portafolio full-stack con estética editorial tipo terminal y panel de administración privado. Frontend en **React 19 + TypeScript (Vite)**, API REST en **Node.js + Express + PostgreSQL**, todo desplegado como un stack autocontenido de **Docker Compose** detrás de **Nginx**.
+API en Node + Express + TypeScript sobre PostgreSQL del portfolio de Augusto
+Freire, y el `docker-compose.yml` que levanta el stack completo.
 
-🌐 **Producción:** [freire.ucielbustamante.com](https://freire.ucielbustamante.com)
-
----
-
-## Stack tecnológico
-
-### Frontend
-- **React 19** + **TypeScript** — componentes tipados y hooks de datos propios (sin state manager externo)
-- **Vite** — bundler y dev server
-- **React Router v7** — SPA con rutas protegidas para el admin
-- **Framer Motion** — sistema de animaciones propio (`src/motion/`) con tokens y variantes reutilizables
-- **Canvas 2D** — fondo de partículas de 5 capas con drift, repulsión al mouse, conexiones por profundidad, parallax y escalado retina; respeta `prefers-reduced-motion`
-- **CSS Modules** + custom properties — sistema de diseño "paper": paleta crema/tinta, JetBrains Mono + Newsreader
-- **Vitest** + **Testing Library** + **fast-check** — tests unitarios y property-based
-
-### Backend
-- **Express** + **TypeScript** — API REST con validación en el borde
-- **PostgreSQL 16** + **node-postgres** — queries parametrizadas, IDs UUID
-- **Zod** — todo body entrante se valida antes de llegar al handler
-- **JWT (HS256, 8 h)** + **bcrypt (cost 12)** — autenticación del admin
-- **express-rate-limit** — login (10 req/15 min) y contacto (5 req/15 min), por IP real detrás del proxy
-- **Resend** — notificación por email de cada mensaje del formulario
-- **Migraciones automáticas** — el backend aplica las migraciones pendientes al arrancar (tabla `schema_migrations`, transaccional e idempotente)
-
-### Infraestructura
-- **Docker Compose** — frontend (Nginx) + backend + PostgreSQL con volumen persistente
-- **Nginx** — sirve la SPA y proxya `/api/*` al backend
-- `infra/rotate-secrets.sh` — rotación guiada de secretos (JWT, Postgres, admin, Resend) con backup y health check
+El frontend vive en su propio repositorio:
+[portafolio-frontend](https://github.com/Guss-dev-py/portafolio-frontend).
+**No hace falta clonarlo a mano** — `deploy.sh` lo trae solo.
 
 ---
 
-## Funcionalidades
+## Levantarlo
 
-### Sitio público
-- **Hero terminal** — sesión de consola con animación de tipeo y estado de disponibilidad en vivo (`open / working / occupied`) gestionado desde el admin
-- **Proyectos** — listado tipo índice servido desde la API: tecnologías expandibles con animación, link al sitio en vivo (click en la fila) y al repositorio ("Ver repo")
-- **Contacto** — formulario con validación accesible (labels, `aria-invalid`, mensajes de error), persistencia en DB y notificación por email
-- **CV** — botón en la barra de navegación que abre el PDF en una pestaña nueva
-- **Accesibilidad** — skip-link, focus rings visibles, focus trap en menú móvil y diálogos, toasts anunciados con `aria-live`, `prefers-reduced-motion` respetado
-
-### Panel de administración (`/admin`)
-- **Login** con JWT (8 h); las credenciales salen de variables de entorno — no hace falta insertar nada en la DB
-- **Proyectos** — CRUD completo con búsqueda, filtros por tecnología, orden y export a JSON
-- **Mensajes** — bandeja con filtros leído/no-leído, detalle, respuesta vía Gmail y eliminación con confirmación
-- **Ajustes** — cambia el estado de disponibilidad que muestra el hero público
-- **Atajos de teclado** — `/` buscar · `n` nuevo proyecto · `g p / g m / g s` navegar · `Esc` cerrar
-
----
-
-## Cómo levantarlo
-
-### Opción A — Docker (recomendada)
-
-**Requisitos:** solo Docker con el plugin `compose`. No hace falta Node en el host.
+**Requisitos:** Docker con el plugin `compose`, y git. No hace falta Node.
 
 ```bash
-git clone https://github.com/Guss-dev-py/portafolio.git
-cd portafolio
+git clone https://github.com/Guss-dev-py/portafolio-backend.git
+cd portafolio-backend
 ./deploy.sh
 ```
 
-Eso es todo. En la primera corrida el script crea el `.env`: genera solo los
-secretos (`POSTGRES_PASSWORD`, `JWT_SECRET`) y pregunta lo mínimo que no puede
-adivinar — puerto, usuario y password del admin, y dominio. El hash bcrypt del
-password lo calcula adentro del contenedor, así que no hay que instalar Node ni
-escapar los `$` a mano.
+Eso es todo. El script clona el repo del frontend, construye las dos imágenes y
+levanta los cuatro servicios.
 
-**La API key de Resend es opcional**: se omite con Enter. Sin ella el
-formulario de contacto sigue funcionando y los mensajes se leen en
-`/admin/mensajes`; lo único que no pasa es la notificación por email. Para
-activarla después, poné una `RESEND_API_KEY` real en el `.env` y volvé a correr
-`./deploy.sh`.
+En la primera corrida crea el `.env`: genera solo los secretos
+(`POSTGRES_PASSWORD`, `JWT_SECRET`) y pregunta lo mínimo que no puede adivinar —
+puerto, usuario y password del admin, y dominio. El hash bcrypt lo calcula
+adentro del contenedor, así que no hay que instalar Node ni escapar los `$` a
+mano.
+
+**La API key de Resend es opcional**: se omite con Enter. Sin ella el formulario
+de contacto sigue funcionando y los mensajes se leen en `/admin/mensajes`; lo
+único que no pasa es la notificación por email.
 
 - Portfolio: `http://localhost:8080`
 - Admin: `http://localhost:8080/admin/login`
 
 El mismo comando sirve para actualizar: `git pull && ./deploy.sh`. Es
 idempotente — si ya existe el `.env` lo respeta y no vuelve a preguntar nada.
-Las migraciones se aplican solas al arrancar el backend, tanto en la primera
-corrida como en cada update.
-
-El script termina recién cuando el health check real pasa (la API respondiendo
-contra la base, atravesando nginx). Si algo falla, imprime los logs del backend
-en vez de dejar el stack a medias en silencio.
+Termina recién cuando `/api/health` responde `db:ok` **atravesando nginx**, que
+es el mismo camino que usa el navegador; si falla, imprime los logs del backend
+y sale con código distinto de cero.
 
 ```bash
-ENV_FILE=.env.prod ./deploy.sh   # usar otro archivo de entorno
-SKIP_BUILD=1 ./deploy.sh         # levantar sin reconstruir las imágenes
-docker compose logs -f           # seguir los logs
-docker compose down              # parar todo
+ENV_FILE=.env.prod ./deploy.sh                       # otro archivo de entorno
+SKIP_BUILD=1 ./deploy.sh                             # levantar sin reconstruir
+FRONTEND_CONTEXT=../portafolio-frontend ./deploy.sh  # usar un checkout local del frontend
+FRONTEND_REF=alguna-rama ./deploy.sh                 # construir otra rama del frontend
+docker compose logs -f                               # seguir los logs
+docker compose down                                  # parar todo
 ```
 
-#### Usuarios de los contenedores
+---
 
-Ningún servicio corre como root:
+## Los dos repositorios
+
+| Repo | Qué tiene |
+|---|---|
+| **portafolio-backend** (este) | API Express, migraciones, `docker-compose.yml`, `deploy.sh`, E2E |
+| **portafolio-frontend** | SPA React + Vite, su `Dockerfile` y el `nginx.conf` |
+
+`deploy.sh` clona el frontend en `./frontend/` para darle al compose un build
+context local. Ese directorio está en `.gitignore`: es un artefacto de build, no
+código de este repo. Para trabajar en los dos a la vez, apuntá el script a tu
+checkout con `FRONTEND_CONTEXT`.
+
+---
+
+## Servicios
+
+```
+Browser → nginx :8080 → /api/* → backend:3001 → postgres:5432
+                      → /*     → SPA (fallback a index.html)
+```
+
+Los cuatro servicios están en la red `portafolio` y se ven por DNS interno.
+**Ninguno corre como root:**
 
 | Servicio | Usuario | Notas |
 |---|---|---|
-| `frontend` | `nginx` (101) | Imagen `nginx-unprivileged`: el master tampoco es root. El contenedor escucha en 8080 fijo; `FRONTEND_PORT` elige el puerto del host, así que `FRONTEND_PORT=80` sigue siendo válido |
+| `frontend` | `nginx` (101) | Imagen `nginx-unprivileged`: el master tampoco es root. Escucha en 8080 fijo; `FRONTEND_PORT` elige el puerto del host, así que `FRONTEND_PORT=80` sigue siendo válido |
 | `backend` | `node` (1000) | |
 | `postgres` | `postgres` (70) | La imagen oficial baja sola los privilegios |
-| `db-backup` | `postgres` (70) | |
+| `db-backup` | `postgres` (70) | `pg_dump` periódico con rotación |
 
-Un init container (`init-perms`) corre una vez antes que el resto para normalizar
-el dueño de los volúmenes: los que se crearon cuando los servicios eran root
-quedaron `root:root` y un contenedor no-root no puede escribir ahí. En un stack
-ya normalizado es un no-op instantáneo.
+Un init container (`init-perms`) corre una vez antes que el resto para
+normalizar el dueño de los volúmenes: los creados cuando los servicios eran root
+quedaron `root:root` y un contenedor no-root no puede escribir ahí.
 
 El backend y Postgres se publican solo en `127.0.0.1` — el tráfico público entra
 por nginx. En un VPS eso evita exponer la API sin proxy.
 
-### Opción B — Desarrollo local
+Todas las imágenes son alpine. El frontend es multi-stage: `node:20-alpine`
+compila y `nginx-alpine` sirve, así que los `node_modules` no viajan (**76 MB**
+la imagen final).
 
-**Requisitos:** Node.js 20+ y PostgreSQL 14+
+---
+
+## Base de datos
+
+Migraciones numeradas en `database/migrations/`. El backend corre
+`runMigrations()` al arrancar y aplica las pendientes dentro de una transacción,
+registrándolas en `schema_migrations`. **Reiniciar el contenedor alcanza para
+aplicar una migración nueva** — escribilas idempotentes (`IF NOT EXISTS`), porque
+`docker-entrypoint-initdb.d` puede haber aplicado las primeras al crear el
+volumen.
+
+Tablas: `projects`, `messages`, `admin_users`, `site_settings`, `audit_log`.
+IDs UUID.
 
 ```bash
-# Backend
-cd backend
-cp .env.example .env   # completar todas las variables
-npm install
-npm run dev            # → http://localhost:3001 (aplica migraciones al arrancar)
-
-# Frontend (otra terminal)
-cd frontend
-cp .env.example .env   # VITE_API_URL=http://localhost:3001
-npm install
-npm run dev            # → http://localhost:5173
+# Aplicar una migración sin reiniciar (no recrear el volumen en producción):
+docker exec -i portafolio-backend-postgres-1 psql -U portfolio_user -d portfolio \
+  < database/migrations/006_xyz.sql
 ```
 
 ---
 
-## Variables de entorno (`.env` raíz)
+## Desarrollo local
 
-| Variable | Descripción |
-|----------|-------------|
-| `FRONTEND_PORT` / `BACKEND_PORT` / `POSTGRES_PORT` | Puertos publicados (defaults: 8080 / 3001 / 5432) |
-| `POSTGRES_PASSWORD` | Password de PostgreSQL |
-| `DATABASE_URL` | Conexión a la DB (host `postgres` dentro del compose) |
-| `JWT_SECRET` | Secreto de firma JWT — `openssl rand -hex 32` |
-| `ADMIN_USERNAME` | Usuario del panel admin |
-| `ADMIN_PASSWORD_HASH` | Hash bcrypt (escapar `$` → `$$` en el archivo) |
-| `CORS_ORIGIN` | Dominio del frontend en producción, **sin barra final** |
-| `RESEND_API_KEY` | API key de Resend |
-| `RECIPIENT_EMAIL` | Casilla que recibe los mensajes del formulario |
-
-El backend valida todas las variables al arrancar y corta con un error claro si falta alguna.
-
----
-
-## Arquitectura
-
-```
-            ┌──────────────────────────────────────┐
-            │   freire.ucielbustamante.com          │
-            │   Nginx del host (reverse proxy)      │
-            └────────────────┬───────────────────── ┘
-                             │
-            ┌────────────────▼─────────────────┐
-            │  frontend (Nginx :8080)           │
-            │  /        → SPA React             │
-            │  /api/*   → proxy ─────────────┐  │
-            └────────────────────────────────│──┘
-                                             │
-            ┌────────────────────────────────▼──┐
-            │  backend (Express :3001)           │
-            │  JWT · Zod · rate limit · Resend   │
-            └────────────────┬──────────────────┘
-                             │
-            ┌────────────────▼──────────────────┐
-            │  PostgreSQL 16 (volumen pgdata)    │
-            │  migraciones automáticas al boot   │
-            └───────────────────────────────────┘
-```
-
----
-
-## Estructura
-
-```
-├── frontend/
-│   └── src/
-│       ├── api/            # apiClient + funciones por recurso
-│       ├── components/     # NavigationBar, ParticlesBackground, Toast, secciones…
-│       ├── hooks/          # useProjects, useMessages, useWorkStatus
-│       ├── motion/         # tokens, variantes y hooks de animación
-│       └── pages/admin/    # Login, Layout, Projects, Messages, Settings
-├── backend/
-│   └── src/
-│       ├── middleware/     # auth (JWT), validate (Zod), validateUuid, rate limiters
-│       ├── routes/         # auth, projects, messages, contact, status, health
-│       ├── schemas/        # Zod schemas
-│       └── utils/          # runMigrations, helpers
-├── database/migrations/    # 001_init · 002_site_settings · 003_repo_url
-├── infra/
-│   ├── docker/             # Dockerfile del frontend
-│   ├── nginx/              # nginx.conf (contenedor) + freire.conf (host)
-│   └── rotate-secrets.sh   # rotación de secretos en producción
-└── docker-compose.yml
-```
-
----
-
-## Tests
+**Requisitos:** Node 20+ y PostgreSQL 14+.
 
 ```bash
-cd frontend && npx vitest --run   # 111 tests (unitarios + property-based)
-cd backend  && npm run test       # 44 tests (rutas con supertest, DB mockeada)
+cp .env.example.dev .env   # completar las variables
+npm install
+npm run dev                # → http://localhost:3001 (aplica migraciones al arrancar)
 ```
 
----
+```bash
+npm run build     # tsc → dist/
+npm test          # vitest --run
+```
 
-## Seguridad
-
-- Queries 100 % parametrizadas, validación Zod en todos los endpoints públicos
-- JWT con algoritmo fijado (HS256) y expiración verificada en backend y frontend
-- Rate limiting por IP real (`trust proxy` detrás de Nginx)
-- Login con comparación bcrypt de tiempo constante (sin filtrar usuarios válidos)
-- CORS restringido al dominio exacto de producción
-- Rotación de secretos guiada: `./infra/rotate-secrets.sh`
+`.env.example` es el del stack completo (lo usa `deploy.sh`).
+`.env.example.dev` es el del backend corriendo suelto.
 
 ---
 
-## Contacto
+## E2E
 
-- LinkedIn: [linkedin.com/in/augusto-freire-web](https://www.linkedin.com/in/augusto-freire-web)
-- GitHub: [github.com/Guss-dev-py](https://github.com/Guss-dev-py)
-- Email: augustofreire02@gmail.com
+`e2e/` es un paquete aparte. Necesita el stack levantado.
+
+```bash
+cd e2e && npm install && npx playwright install chromium   # solo la primera vez
+E2E_ADMIN_USER=... E2E_ADMIN_PASS=... npm test
+```
+
+Los flujos públicos corren siempre; el flujo admin completo (login → crear
+proyecto → verlo público → borrar) solo si están las dos variables.
+`E2E_BASE_URL` cambia el destino (default `http://localhost:8080`).
+
+**`npm install` no trae el binario del navegador**: sin
+`npx playwright install chromium` todos los tests fallan con "Executable doesn't
+exist", que parece un error de código y no lo es.
+
+El rate limiter del login es de 10 intentos / 15 min y la automatización lo
+dispara fácil (`docker compose restart backend` lo limpia).
+
+---
+
+## Rotación de secretos
+
+```bash
+./infra/rotate-secrets.sh
+```
+
+Rota `JWT_SECRET` siempre (invalida las sesiones admin activas) y opcionalmente
+el password de Postgres, el del admin y la API key de Resend. Deja un backup del
+`.env` antes de tocar nada y verifica el health check al final.

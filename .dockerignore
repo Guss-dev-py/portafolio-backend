@@ -1,15 +1,15 @@
 # Dependencias y builds — se regeneran dentro del contenedor
-frontend/node_modules
-frontend/dist
-backend/node_modules
-backend/dist
+node_modules
+dist
+
+# Checkout del frontend: tiene su propio .dockerignore y su propio build
+/frontend
 
 # Archivos de entorno — nunca incluir en imagen
 .env
 .env.*
 !.env.example
-!frontend/.env.example
-!backend/.env.example
+!.env.example.dev
 
 # Control de versiones y tooling
 .git

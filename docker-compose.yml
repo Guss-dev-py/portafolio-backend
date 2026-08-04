@@ -19,8 +19,11 @@ services:
 
   frontend:
     build:
-      context: .
-      dockerfile: infra/docker/Dockerfile.frontend
+      # El frontend vive en su propio repo. deploy.sh lo clona/actualiza acá
+      # antes de construir; ./frontend está en .gitignore porque es un artefacto
+      # de build, no código de este repo.
+      context: ${FRONTEND_CONTEXT:-./frontend}
+      dockerfile: Dockerfile
       args:
         VITE_API_URL: /api
     # El contenedor siempre escucha en 8080 (corre como uid 101, que no puede
@@ -41,7 +44,7 @@ services:
 
   backend:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
       args:
         PORT: "${BACKEND_PORT:-3001}"

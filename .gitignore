@@ -7,16 +7,13 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Dependencias
+# Dependencias y builds
 node_modules
-frontend/node_modules
-backend/node_modules
-
-# Builds
 dist
-dist-ssr
-frontend/dist
-backend/dist
+
+# Checkout del repo del frontend. Lo trae deploy.sh para tener un build context
+# local: es un artefacto de build, no código de este repo.
+/frontend/
 
 # TypeScript build cache
 *.tsbuildinfo
@@ -35,9 +32,7 @@ backend/dist
 *.sln
 *.sw?
 
-# Documentación interna y tooling de Claude — solo local, no va al repo público
-/*.md
-!/README.md
+# Tooling local — no va al repo público
 .claude/
 .github/
 .impeccable/
@@ -46,13 +41,6 @@ backend/dist
 # Variables de entorno — NUNCA commitear
 .env
 .env.bak.*
-frontend/.env
-frontend/.env.local
-frontend/.env.production
-backend/.env
-backend/.env.local
-backend/.env.production
-infra/.env
 
 # Data dir de un Postgres local corriendo fuera de Docker. El stack usa el
 # volumen nombrado `pgdata`, así que esto nunca es parte del proyecto: son

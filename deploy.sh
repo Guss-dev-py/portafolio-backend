@@ -11,14 +11,17 @@
 #   2. Si no hay .env, lo crea: genera los secretos solos y pregunta lo que no
 #      se puede adivinar (usuario admin, password, API key de Resend, dominio).
 #      El hash bcrypt lo calcula adentro del contenedor — no hace falta Node en el host.
-#   3. Construye las imágenes y levanta los servicios.
-#   4. Espera el health check real (la API contra la base, vía nginx) y reporta.
+#   3. Clona (o actualiza) el repo del frontend, que es un repositorio aparte.
+#   4. Construye las imágenes y levanta los servicios.
+#   5. Espera el health check real (la API contra la base, vía nginx) y reporta.
 #
 # Todos los servicios corren sin root. Ver docker-compose.yml.
 #
 # Variables útiles:
-#   ENV_FILE=.env.prod ./deploy.sh    usar otro archivo de entorno
-#   SKIP_BUILD=1 ./deploy.sh          no reconstruir las imágenes
+#   ENV_FILE=.env.prod ./deploy.sh                    usar otro archivo de entorno
+#   SKIP_BUILD=1 ./deploy.sh                          no reconstruir las imágenes
+#   FRONTEND_CONTEXT=../portafolio-frontend ./deploy.sh   usar un checkout local
+#   FRONTEND_REF=alguna-rama ./deploy.sh              construir otra rama del frontend
 set -euo pipefail
 
 ENV_FILE="${ENV_FILE:-.env}"
@@ -29,6 +32,11 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 # puede quedar vacía; este placeholder satisface la validación y falla solo al
 # intentar enviar, que es justo lo que contact.ts ya tolera.
 SKIP_EMAIL="re_sin_configurar"
+# Repositorio del frontend. Son dos repos: este trae el backend, la base y el
+# compose; el otro, la SPA. deploy.sh los une para que desplegar siga siendo
+# un solo comando.
+FRONTEND_REPO="${FRONTEND_REPO:-https://github.com/Guss-dev-py/portafolio-frontend.git}"
+FRONTEND_REF="${FRONTEND_REF:-main}"
 
 # ── Salida ────────────────────────────────────────────────────────
 if [ -t 1 ]; then
@@ -192,7 +200,37 @@ fi
 
 check_ports
 
-# ── 3. Build ──────────────────────────────────────────────────────
+# ── 3. Código del frontend ────────────────────────────────────────
+# El frontend vive en su propio repositorio. Se clona (o actualiza) acá para que
+# el compose tenga un build context local: así el amigo que despliega esto hace
+# UN clone y UN comando, sin tener que saber que son dos repos.
+#
+# FRONTEND_CONTEXT apunta a un checkout propio y saltea el clone — útil para
+# desarrollar los dos repos en paralelo:
+#   FRONTEND_CONTEXT=../portafolio-frontend ./deploy.sh
+if [ -n "${FRONTEND_CONTEXT:-}" ]; then
+  step "Frontend"
+  [ -d "$FRONTEND_CONTEXT" ] || die "FRONTEND_CONTEXT apunta a '$FRONTEND_CONTEXT', que no existe."
+  ok "Usando el checkout local $FRONTEND_CONTEXT"
+else
+  step "Frontend (repo separado)"
+  command -v git >/dev/null 2>&1 || die "Falta git, necesario para traer el frontend."
+  if [ -d frontend/.git ]; then
+    git -C frontend fetch --quiet origin "$FRONTEND_REF" \
+      && git -C frontend checkout --quiet FETCH_HEAD \
+      || die "No se pudo actualizar el frontend desde $FRONTEND_REPO"
+    ok "Frontend actualizado ($FRONTEND_REPO@$FRONTEND_REF)"
+  else
+    rm -rf frontend
+    git clone --quiet --depth 1 --branch "$FRONTEND_REF" "$FRONTEND_REPO" frontend \
+      || die "No se pudo clonar el frontend desde $FRONTEND_REPO
+  Si el repo es privado, configurá las credenciales de git o usá:
+  FRONTEND_CONTEXT=/ruta/al/checkout ./deploy.sh"
+    ok "Frontend clonado ($FRONTEND_REPO@$FRONTEND_REF)"
+  fi
+fi
+
+# ── 4. Build ──────────────────────────────────────────────────────
 if [ "${SKIP_BUILD:-0}" = "1" ]; then
   step "Build salteado (SKIP_BUILD=1)"
 else
@@ -218,12 +256,12 @@ if [ "${NEEDS_HASH:-0}" = "1" ]; then
   ok "ADMIN_PASSWORD_HASH escrito (bcrypt, 12 rondas)"
 fi
 
-# ── 4. Levantar ───────────────────────────────────────────────────
+# ── 5. Levantar ───────────────────────────────────────────────────
 step "Levantando los servicios"
 dc up -d --remove-orphans
 ok "Contenedores arriba"
 
-# ── 5. Verificar ──────────────────────────────────────────────────
+# ── 6. Verificar ──────────────────────────────────────────────────
 # El health real: la API responde Y llega a la base, atravesando nginx. Es el
 # mismo camino que usa el navegador, así que descarta también un proxy roto.
 step "Esperando que el stack responda"
@@ -248,7 +286,7 @@ curl -sf "$URL" >/dev/null 2>&1 || die "La API responde pero el sitio no. Ver: d
 
 ok "API conectada a la base y sitio sirviendo"
 
-# ── 6. Resumen ────────────────────────────────────────────────────
+# ── 7. Resumen ────────────────────────────────────────────────────
 step "Listo"
 printf '  Portfolio : %s%s%s\n' "$BOLD" "$URL" "$RESET"
 printf '  Admin     : %s%s/admin/login%s\n' "$BOLD" "$URL" "$RESET"
