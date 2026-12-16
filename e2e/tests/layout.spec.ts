@@ -62,6 +62,34 @@ for (const ancho of [1440, 390]) {
   });
 }
 
+for (const tema of ['light', 'dark'] as const) {
+  test(`los // de los encabezados llegan a 4.5:1 en el tema ${tema}`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('theme', t), tema);
+    await page.goto('/');
+    await expect(page.locator('#sobre [class*="_sym_"]').first()).toBeAttached();
+    const bajos = await page.locator('[class*="_sym_"]').evaluateAll((els) => {
+      const rgb = (c: string) => c.match(/[\d.]+/g)!.map(Number);
+      const lum = ([r, g, b]: number[]) => {
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const fondo = (el: Element | null): string => {
+        for (; el; el = el.parentElement) {
+          const bg = getComputedStyle(el).backgroundColor;
+          if (rgb(bg)[3] !== 0 && bg !== 'transparent') return bg;
+        }
+        return 'rgb(255, 255, 255)';
+      };
+      return els.flatMap((el) => {
+        const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(rgb(fondo(el)))];
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        return ratio < 4.5 ? [`${el.parentElement!.textContent!.trim().slice(0, 30)}: ${ratio.toFixed(2)}`] : [];
+      });
+    });
+    expect(bajos).toEqual([]);
+  });
+}
+
 // E2E_ADMIN_TOKEN es opcional: sirve cuando el límite de intentos de login ya
 // se agotó en la misma corrida.
 async function entrarAlAdmin(page: Page) {
@@ -117,4 +145,28 @@ test.describe('Admin en el celular (390 px)', () => {
     });
     expect(encimados).toBe(0);
   });
+
+  for (const tema of ['paper', 'hacker'] as const) {
+    test(`los · de la barra de estado no se leen y llegan a 3:1 (${tema})`, async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('admin-theme', t), tema);
+      await entrarAlAdmin(page);
+      await page.goto('/admin/projects');
+      const seps = page.locator('[class*="_statusSep_"]');
+      await expect(seps.first()).toBeAttached();
+      for (const sep of await seps.all()) await expect(sep).toHaveAttribute('aria-hidden', 'true');
+      const ratio = await seps.first().evaluate((el) => {
+        const rgb = (c: string) => c.match(/[\d.]+/g)!.map(Number);
+        const lum = ([r, g, b]: number[]) => {
+          const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const [fr, fg, fb, fa = 1] = rgb(getComputedStyle(el).color);
+        const bg = rgb(getComputedStyle(el.parentElement!).backgroundColor);
+        const mezcla = [fr, fg, fb].map((v, i) => v * fa + bg[i] * (1 - fa));
+        const [a, b] = [lum(mezcla), lum(bg)];
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      expect(ratio).toBeGreaterThanOrEqual(3);
+    });
+  }
 });
