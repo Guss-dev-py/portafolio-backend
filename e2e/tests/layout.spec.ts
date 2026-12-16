@@ -28,3 +28,60 @@ test.describe('Layout en el celular (390 px)', () => {
     }
   });
 });
+
+// E2E_ADMIN_TOKEN es opcional: sirve cuando el límite de intentos de login ya
+// se agotó en la misma corrida.
+async function entrarAlAdmin(page: Page) {
+  const token = process.env.E2E_ADMIN_TOKEN;
+  if (token) {
+    await page.addInitScript((t) => localStorage.setItem('token', t), token);
+    return;
+  }
+  await page.goto('/admin/login');
+  await page.getByLabel('USUARIO').fill(process.env.E2E_ADMIN_USER!);
+  await page.getByLabel('CONTRASEÑA').fill(process.env.E2E_ADMIN_PASS!);
+  await page.getByRole('button', { name: /iniciar sesión/i }).click();
+  await expect(page).toHaveURL(/\/admin\/(?!login)/);
+}
+
+test.describe('Admin en el celular (390 px)', () => {
+  test.skip(
+    !process.env.E2E_ADMIN_TOKEN && (!process.env.E2E_ADMIN_USER || !process.env.E2E_ADMIN_PASS),
+    'Definí E2E_ADMIN_USER y E2E_ADMIN_PASS para revisar el admin',
+  );
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('la tabla de proyectos entra en la pantalla: nada cortado ni encimado', async ({ page }) => {
+    await entrarAlAdmin(page);
+    await page.goto('/admin/projects');
+    const filas = page.locator('[class*="_tableRow_"]:not([class*="_tableHead_"])');
+    await expect(filas.first()).toBeVisible();
+
+    const cortados = await filas.evaluateAll((els) =>
+      els.flatMap((fila) => {
+        const caja = fila.getBoundingClientRect();
+        return [...fila.querySelectorAll('button, a')]
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && (r.right > caja.right + 0.5 || r.left < caja.left - 0.5);
+          })
+          .map((el) => el.textContent);
+      }),
+    );
+    expect(cortados).toEqual([]);
+
+    const encimados = await page.locator('[class*="_tableHead_"]').evaluate((head) => {
+      const celdas = [...head.children]
+        .filter((c) => (c as HTMLElement).offsetParent !== null)
+        .map((c) => c.getBoundingClientRect());
+      let n = 0;
+      for (let i = 0; i < celdas.length; i++)
+        for (let j = i + 1; j < celdas.length; j++) {
+          const [a, b] = [celdas[i], celdas[j]];
+          if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) n++;
+        }
+      return n;
+    });
+    expect(encimados).toBe(0);
+  });
+});
