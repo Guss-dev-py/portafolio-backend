@@ -57,6 +57,75 @@ docker compose down                                  # parar todo
 
 ---
 
+## Producción: Vercel + Render + Supabase
+
+El frontend va a Vercel, la API a Render (plan gratis) y la base a Supabase. Por
+qué así, y qué se resigna: [ADR 0013](docs/adr/0013-produccion-vercel-render-supabase.md).
+
+```
+Navegador → Vercel (SPA + CDN) → /api/* (rewrite) → Render (API) → Supabase (Postgres)
+```
+
+El navegador habla con un solo dominio: Vercel reenvía `/api` a Render, así que
+no hay CORS de por medio y las imágenes (`/api/uploads/*`, caché inmutable)
+quedan en el CDN de Vercel aunque Render esté dormido.
+
+### 1. Supabase (la base)
+
+1. Crear un proyecto en **us-east-1** (la misma zona que Render Virginia).
+2. **Connect → Session pooler**: copiar la URI (puerto 5432; sirve por IPv4, la
+   conexión directa de Supabase es solo IPv6). Sacarle `?sslmode=...` si lo trae.
+3. **Settings → Database → SSL Configuration → Download certificate**: ese PEM
+   es `DATABASE_CA_CERT`. Con él la conexión verifica el certificado en vez de
+   aceptar cualquiera.
+
+### 2. Render (la API)
+
+1. **New → Blueprint** y elegir este repo: lee `render.yaml`.
+2. Completar las variables que pide (las que tienen `sync: false`):
+
+   | Variable | Valor |
+   |---|---|
+   | `DATABASE_URL` | la URI del session pooler, sin `sslmode` |
+   | `DATABASE_CA_CERT` | el PEM; se puede pegar en una línea con los saltos como `\n` |
+   | `ADMIN_USERNAME` | el usuario del panel |
+   | `ADMIN_PASSWORD_HASH` | `node -e "require('bcrypt').hash('LA_PASSWORD',12).then(console.log)"` (sin escapar los `$`) |
+   | `CORS_ORIGIN` | el dominio de Vercel, sin barra final |
+   | `RESEND_API_KEY` / `RECIPIENT_EMAIL` | o `re_sin_configurar` / cualquier mail si todavía no hay Resend |
+
+   `JWT_SECRET` lo genera Render; `PORT` y `TRUST_PROXY` vienen fijos en el blueprint.
+3. Al primer arranque el backend crea las tablas (migraciones). Después, **una
+   vez**, cargar los proyectos desde tu máquina:
+
+   ```bash
+   npm ci && npm run build
+   DATABASE_URL='…' DATABASE_CA_CERT="$(cat prod-ca-2021.crt)" npm run seed
+   ```
+
+4. Anotar la URL del servicio (`https://portafolio-backend.onrender.com` si el
+   nombre estaba libre). Si es otra, actualizarla en el `vercel.json` del frontend.
+
+### 3. Vercel (el frontend)
+
+Importar [portafolio-frontend](https://github.com/Guss-dev-py/portafolio-frontend):
+detecta Vite solo. Variable de entorno: `VITE_SITE_URL` = el dominio público
+(canonical, Open Graph y sitemap salen de ahí). `VITE_API_URL` no hace falta: en
+producción el default es `/api`.
+
+### 4. Después del primer deploy
+
+- **Que no se duerma:** un monitor gratis (UptimeRobot o cron-job.org) que pegue
+  a `https://<tu-dominio>/api/health` cada 5–10 minutos. Un servicio despierto
+  todo el mes entra en las 750 h gratis de Render.
+- **Comprobar `TRUST_PROXY`:** entrar al admin y mirar `/admin/logs`: el login
+  tiene que mostrar **tu** IP. Si muestra una IP de Vercel, subir `TRUST_PROXY`
+  a 3; si muestra una que no es la tuya pero tampoco de Vercel, bajarlo a 1.
+- **Migrar datos del VPS viejo**, si hace falta: `pg_dump --data-only` de
+  `projects`, `messages` y `site_settings`, restaurar en Supabase, y
+  `npm run seed -- import-images <volumen uploads>` para las imágenes.
+
+---
+
 ## Los dos repositorios
 
 | Repo | Qué tiene |
@@ -104,8 +173,7 @@ la imagen final).
 ## Contenido inicial
 
 Las migraciones crean el **esquema**, no el contenido. Sin esto, una instalación
-nueva levanta con la sección de proyectos vacía — la base es un volumen de
-Docker y no viaja con el repo.
+nueva levanta con la sección de proyectos vacía.
 
 `database/seed/` cubre esa diferencia:
 
@@ -114,12 +182,19 @@ Docker y no viaja con el repo.
 | `projects.sql` | Los proyectos que se muestran en la sección 02, con `ON CONFLICT DO NOTHING` |
 | `uploads/*.webp` | Las imágenes que esos registros referencian |
 
-`deploy.sh` lo aplica **solo si la tabla `projects` está vacía**, así que un
-stack en uso nunca se pisa. Las imágenes se copian al volumen `uploads`, que es
-donde escribe el admin al subir una desde el panel. `SKIP_SEED=1` lo desactiva.
+Lo carga el propio backend (`src/utils/seed.ts`), **solo si la tabla `projects`
+está vacía**, así que un stack en uso nunca se pisa. Las imágenes van a la tabla
+`images`, igual que las que se suben desde el admin. El mismo comando sirve en
+Docker y contra Supabase:
 
-Deliberadamente **no** incluye `messages`, `audit_log` ni `admin_users`: son
-datos privados y no tienen por qué viajar en el repo.
+```bash
+npm run build && npm run seed                    # local o contra Supabase (lee DATABASE_URL)
+docker compose exec backend node dist/scripts/seed.js seed   # lo que corre deploy.sh
+npm run seed -- import-images /ruta/a/uploads    # pasar a la base un volumen viejo
+```
+
+`deploy.sh` lo corre solo; `SKIP_SEED=1` lo desactiva. Deliberadamente **no**
+incluye `messages`, `audit_log` ni `admin_users`: son datos privados.
 
 Para regenerarlo desde una base con contenido:
 
