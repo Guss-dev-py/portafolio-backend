@@ -72,3 +72,26 @@ describe('importImagesFromDir', () => {
     expect(query).not.toHaveBeenCalled();
   });
 });
+
+describe('database/seed/projects.sql', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '../../../database/seed/projects.sql'), 'utf8');
+
+  it('el proyecto Portafolio apunta a los repos vigentes, no al monorepo archivado', () => {
+    expect(sql).not.toMatch(/github\.com\/Guss-dev-py\/portafolio'/);
+    expect(sql).toContain('https://github.com/Guss-dev-py/portafolio-frontend');
+    expect(sql).toContain('https://github.com/Guss-dev-py/portafolio-backend');
+  });
+
+  it('cada descripción entra en el límite de 500 caracteres que valida la API', () => {
+    const descripciones = [...sql.matchAll(/VALUES \('[^']*', '(?:[^']|'')*', '((?:[^']|'')*)'/g)].map((m) =>
+      m[1].replace(/''/g, "'"),
+    );
+    expect(descripciones.length).toBeGreaterThan(0);
+    for (const d of descripciones) expect(d.length).toBeLessThanOrEqual(500);
+  });
+
+  it('la descripción no arrastra cifras viejas', () => {
+    expect(sql).not.toContain('281 tests');
+    expect(sql).not.toContain('cuatro contenedores');
+  });
+});
