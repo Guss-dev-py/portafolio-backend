@@ -1,0 +1,51 @@
+# Blueprint de Render para la API del portfolio.
+# Render → New → Blueprint → este repo. Las variables con `sync: false` las pide
+# el panel la primera vez. Guía completa: README § Producción.
+#
+# La base NO es de Render: la Postgres gratis de Render vence a los 30 días. Va
+# en Supabase (ver ADR 0013), en la misma región que este servicio.
+services:
+  - type: web
+    name: portafolio-backend
+    runtime: docker
+    plan: free
+    # No se puede cambiar después de crear el servicio. Virginia queda al lado de
+    # Supabase us-east-1, que es donde conviene crear el proyecto de la base.
+    region: virginia
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      # Render enruta el tráfico al puerto de esta variable. La imagen trae 3001
+      # por defecto (Docker local); acá se fija explícita.
+      - key: PORT
+        value: "10000"
+      # Vercel → Render → backend: dos saltos. Comprobarlo después del primer
+      # deploy: en /admin/logs, el login tiene que mostrar tu IP, no la de Vercel.
+      - key: TRUST_PROXY
+        value: "2"
+      - key: JWT_SECRET
+        generateValue: true
+      # Supabase → Connect → Session pooler (puerto 5432, sirve por IPv4).
+      # Sin `?sslmode=...`: la verificación la hace DATABASE_CA_CERT.
+      - key: DATABASE_URL
+        sync: false
+      # Supabase → Settings → Database → SSL → Download certificate. El PEM
+      # completo; se puede pegar en una línea con los saltos como \n.
+      - key: DATABASE_CA_CERT
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      # bcrypt de 12 rondas, SIN escapar los $ (eso es sólo para docker compose).
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      # El dominio del frontend en Vercel, sin barra final.
+      - key: CORS_ORIGIN
+        sync: false
+      # `re_sin_configurar` si todavía no hay cuenta de Resend: el formulario
+      # igual guarda los mensajes y se leen en /admin/mensajes.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RECIPIENT_EMAIL
+        sync: false

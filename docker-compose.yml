@@ -16,6 +16,8 @@ services:
     restart: "no"
     security_opt:
       - no-new-privileges:true
+    networks:
+      - portafolio
 
   frontend:
     build:
@@ -26,6 +28,8 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: /api
+        # Dominio público (canonical, OG, sitemap). Vacío = el de src/config/siteUrl.ts del frontend.
+        VITE_SITE_URL: "${SITE_URL:-}"
     # El contenedor siempre escucha en 8080 (corre como uid 101, que no puede
     # bindear puertos privilegiados). FRONTEND_PORT elige solo el puerto del
     # host, así que FRONTEND_PORT=80 es válido: lo bindea el daemon de Docker.
@@ -41,6 +45,8 @@ services:
       # backend, el proxy_pass queda apuntando a nada y /api devuelve 502.
       backend:
         condition: service_healthy
+    networks:
+      - portafolio
 
   backend:
     build:
@@ -79,6 +85,8 @@ services:
         condition: service_healthy
       init-perms:
         condition: service_completed_successfully
+    networks:
+      - portafolio
 
   postgres:
     image: postgres:16-alpine
@@ -102,6 +110,8 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    networks:
+      - portafolio
 
   db-backup:
     image: postgres:16-alpine
@@ -128,8 +138,18 @@ services:
         condition: service_healthy
       init-perms:
         condition: service_completed_successfully
+    networks:
+      - portafolio
 
 volumes:
   pgdata:
   uploads:
   db-backups:
+
+# Red declarada explícitamente. Compose ya creaba una `default` implícita que
+# hacía lo mismo, pero nombrarla deja escrito en el archivo que los servicios se
+# ven entre sí por DNS interno: nginx llega al backend por `http://backend:3001`
+# y el backend a la base por el host `postgres`, sin exponer nada al host.
+networks:
+  portafolio:
+    driver: bridge
