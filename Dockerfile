@@ -11,6 +11,10 @@ ENV NODE_ENV=production
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
+# Migraciones y contenido inicial viajan en la imagen: en Render no hay compose
+# que los monte. El compose igual monta las migraciones encima (read-only) para
+# que reiniciar alcance para aplicar una nueva sin reconstruir.
+COPY database ./database
 
 # El proceso corre como `node` (uid 1000), no como root. El directorio de
 # uploads se crea acá con ese dueño porque un volumen nombrado NUEVO hereda la

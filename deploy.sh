@@ -293,29 +293,19 @@ ok "API conectada a la base y sitio sirviendo"
 #
 # Solo corre si la tabla está vacía, así que un stack en uso no se pisa nunca.
 # SKIP_SEED=1 lo desactiva (por ejemplo si vaciaste los proyectos a propósito).
-if [ "${SKIP_SEED:-0}" != "1" ] && [ -f database/seed/projects.sql ]; then
-  COUNT=$(dc exec -T postgres psql -U portfolio_user -d portfolio -tAc \
-    'SELECT count(*) FROM projects;' 2>/dev/null | tr -d '\r ' || true)
-  if [ "$COUNT" = "0" ]; then
-    step "Cargando el contenido inicial"
-    dc exec -T postgres psql -U portfolio_user -d portfolio -q < database/seed/projects.sql \
-      || die "Falló la carga del seed. El stack está arriba; revisá database/seed/projects.sql"
+if [ "${SKIP_SEED:-0}" != "1" ]; then
+  step "Contenido inicial"
+  # El backend lo resuelve solo (src/utils/seed.ts): carga database/seed/ si la
+  # tabla projects está vacía y deja las imágenes en la base. El mismo comando
+  # sirve contra Supabase (npm run seed), así que no hay un camino por hosting.
+  dc exec -T backend node dist/scripts/seed.js seed \
+    || die "Falló la carga del contenido inicial. El stack está arriba; ver: docker compose logs backend"
 
-    # Las imágenes van al volumen `uploads` — el mismo lugar donde escribe el
-    # admin al subir una desde el panel. Se reasigna el dueño a `node` (uid
-    # 1000) porque `docker cp` escribe como root y el backend no lo es.
-    if [ -d database/seed/uploads ]; then
-      for img in database/seed/uploads/*; do
-        [ -f "$img" ] || continue
-        dc cp "$img" "backend:/app/uploads/$(basename "$img")" >/dev/null 2>&1 || true
-      done
-      dc exec -T --user root backend chown -R node:node /app/uploads >/dev/null 2>&1 || true
-    fi
-
-    SEEDED=$(dc exec -T postgres psql -U portfolio_user -d portfolio -tAc \
-      'SELECT count(*) FROM projects;' 2>/dev/null | tr -d '\r ')
-    ok "$SEEDED proyectos cargados con sus imágenes"
-  fi
+  # Imágenes que quedaron en el volumen `uploads` de antes de la migración 006:
+  # se copian a la base (idempotente). El GET igual las sigue sirviendo del disco.
+  dc exec -T backend node dist/scripts/seed.js import-images /app/uploads >/dev/null \
+    || warn "No se pudieron pasar a la base las imágenes del volumen uploads (se siguen sirviendo del disco)"
+  ok "Contenido inicial al día"
 fi
 
 # ── 8. Resumen ────────────────────────────────────────────────────
