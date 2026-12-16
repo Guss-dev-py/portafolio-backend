@@ -17,6 +17,7 @@ vi.mock('../../db', () => ({
 }));
 
 import pool from '../../db';
+import { audit } from '../../utils/audit';
 import authRouter from '../auth';
 
 const mockedQuery = vi.mocked(pool.query);
@@ -90,5 +91,36 @@ describe('POST /api/auth/login', () => {
     expect(res.status).toBe(200);
     const decoded = jwt.verify(res.body.token, 'test-secret') as { sub: string };
     expect(decoded.sub).toBe('env-admin');
+  });
+});
+
+describe('auditoría del login con la IP del visitante', () => {
+  // La IP sale de X-Forwarded-For según TRUST_PROXY. Que el log muestre la del
+  // visitante y no la de un proxy es la forma de comprobar ese número en producción.
+  const proxied = express();
+  proxied.set('trust proxy', 1);
+  proxied.use(express.json());
+  proxied.use('/api/auth', authRouter);
+
+  it('un login fallido registra la IP del cliente', async () => {
+    mockedQuery.mockResolvedValueOnce({ rows: [] } as never);
+    await request(proxied)
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', '203.0.113.7')
+      .send({ username: 'nadie', password: 'lo-que-sea' });
+
+    expect(vi.mocked(audit)).toHaveBeenCalledWith('login_failed', 'auth', null, expect.stringContaining('ip: 203.0.113.7'));
+  });
+
+  it('un login correcto también', async () => {
+    mockedQuery.mockResolvedValueOnce({
+      rows: [{ id: 'u1', username: 'admin', password_hash: passwordHash }],
+    } as never);
+    await request(proxied)
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', '203.0.113.8')
+      .send({ username: 'admin', password: PASSWORD });
+
+    expect(vi.mocked(audit)).toHaveBeenCalledWith('login_ok', 'auth', 'u1', expect.stringContaining('ip: 203.0.113.8'));
   });
 });

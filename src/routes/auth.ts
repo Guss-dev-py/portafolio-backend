@@ -58,7 +58,7 @@ router.post(
       }
 
       if (!passwordMatch || !user) {
-        audit("login_failed", "auth", null, `usuario: ${username.slice(0, 40)}`);
+        audit("login_failed", "auth", null, `usuario: ${username.slice(0, 40)} · ip: ${req.ip ?? "?"}`);
         return res.status(401).json({ error: "Credenciales inválidas" });
       }
 
@@ -68,7 +68,7 @@ router.post(
         { expiresIn: "8h", algorithm: "HS256" },
       );
 
-      audit("login_ok", "auth", user.id, user.username);
+      audit("login_ok", "auth", user.id, `${user.username} · ip: ${req.ip ?? "?"}`);
       return res.status(200).json({ token, expiresIn: 28800 });
     } catch (err) {
       next(err);
