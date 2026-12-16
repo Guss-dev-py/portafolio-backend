@@ -27,6 +27,19 @@ test.describe('Layout en el celular (390 px)', () => {
       expect(proporcion).toBeGreaterThan(0.85);
     }
   });
+
+  test('el logo y los links de la terminal miden al menos 24 px de alto (WCAG 2.5.8)', async ({ page }) => {
+    await page.goto('/');
+    const targets = [
+      page.getByRole('button', { name: /FREIRE\.AF/ }),
+      page.locator('a[href="#contacto"]', { hasText: 'contact --form' }),
+    ];
+    for (const target of targets) {
+      // La terminal del hero escribe línea por línea: el link aparece al final.
+      await expect(target).toBeVisible({ timeout: 15_000 });
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+    }
+  });
 });
 
 for (const ancho of [1440, 390]) {
