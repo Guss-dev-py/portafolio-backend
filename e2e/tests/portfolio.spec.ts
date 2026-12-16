@@ -11,6 +11,12 @@ test.describe('Portfolio público', () => {
     await expect(page.locator('#contacto')).toBeAttached();
   });
 
+  test('una ruta que no existe responde 404 con su propia página', async ({ page }) => {
+    const res = await page.goto('/no-existe');
+    expect(res!.status()).toBe(404);
+    await expect(page.getByRole('link', { name: /volver al inicio/i })).toBeVisible();
+  });
+
   test('la API de status responde y la terminal del hero la refleja', async ({ page }) => {
     const res = await page.request.get('/api/status');
     expect(res.ok()).toBeTruthy();
