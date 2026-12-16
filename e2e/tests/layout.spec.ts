@@ -29,6 +29,26 @@ test.describe('Layout en el celular (390 px)', () => {
   });
 });
 
+for (const ancho of [1440, 390]) {
+  test(`stack a ${ancho} px: ninguna categoría pisa sus tecnologías`, async ({ page }) => {
+    await page.setViewportSize({ width: ancho, height: 900 });
+    await page.goto('/#sobre');
+    const filas = page.locator('#sobre [class*="_srRow_"]');
+    await expect(filas.first()).toBeVisible();
+    const pisadas = await filas.evaluateAll((els) =>
+      els
+        .filter((fila) => {
+          const k = fila.querySelector('[class*="_srK_"]') as HTMLElement;
+          const v = fila.querySelector('[class*="_srV_"]')!.getBoundingClientRect();
+          // scrollWidth: el texto que desborda su caja no cambia el rect.
+          return k.getBoundingClientRect().left + k.scrollWidth > v.left;
+        })
+        .map((fila) => fila.textContent),
+    );
+    expect(pisadas).toEqual([]);
+  });
+}
+
 // E2E_ADMIN_TOKEN es opcional: sirve cuando el límite de intentos de login ya
 // se agotó en la misma corrida.
 async function entrarAlAdmin(page: Page) {
