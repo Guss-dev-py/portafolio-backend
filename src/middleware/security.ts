@@ -1,3 +1,4 @@
+import type { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 
@@ -23,3 +24,14 @@ export const mutationLimiter = rateLimit({
   skip: (req) => req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS',
   message: { error: 'Demasiadas operaciones. Esperá unos minutos.' },
 });
+
+/**
+ * En producción Vercel reenvía /api al backend y cachea lo que éste le indique
+ * con Cache-Control. Sin un default explícito, una respuesta privada del admin
+ * podría quedar guardada en el CDN. Todo sale `no-store` salvo que la ruta lo
+ * pise (las imágenes, que son inmutables, declaran su propia caché).
+ */
+export function noStoreByDefault(_req: Request, res: Response, next: NextFunction): void {
+  res.set('Cache-Control', 'no-store');
+  next();
+}

@@ -2,6 +2,15 @@ import fs from 'fs';
 import path from 'path';
 import pool from '../db';
 
+/**
+ * MIGRATIONS_DIR manda (el compose la define). Sin ella, `database/migrations`
+ * de este repo: el path vale igual desde `src/utils` (ts-node) que desde
+ * `dist/utils` (compilado), porque los dos están a dos niveles de la raíz.
+ */
+export function resolveMigrationsDir(env: NodeJS.ProcessEnv): string {
+  return env.MIGRATIONS_DIR ?? path.resolve(__dirname, '../../database/migrations');
+}
+
 export async function runMigrations(): Promise<void> {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -10,10 +19,7 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
-  // En Docker `database/` queda fuera del build context: el compose la monta
-  // y apunta acá con MIGRATIONS_DIR. El path relativo sirve para dev local.
-  const migrationsDir =
-    process.env.MIGRATIONS_DIR ?? path.resolve(__dirname, '../../../database/migrations');
+  const migrationsDir = resolveMigrationsDir(process.env);
 
   if (!fs.existsSync(migrationsDir)) {
     console.warn(`[migrations] Directorio no encontrado, se omite: ${migrationsDir}`);

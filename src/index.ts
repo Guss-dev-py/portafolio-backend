@@ -11,7 +11,8 @@ import uploadsRouter from './routes/uploads';
 import logsRouter from './routes/logs';
 import statsRouter from './routes/stats';
 import { loginLimiter, contactLimiter } from './middleware/rateLimiter';
-import { securityHeaders, mutationLimiter } from './middleware/security';
+import { securityHeaders, mutationLimiter, noStoreByDefault } from './middleware/security';
+import { parseTrustProxy } from './utils/trustProxy';
 import { runMigrations } from './utils/runMigrations';
 
 const REQUIRED_ENV_VARS = [
@@ -36,9 +37,10 @@ if (missing.length > 0) {
 
 const app = express();
 
-// Detrás de nginx: sin esto express-rate-limit ve la IP del proxy para todos
-// los clientes y los límites se vuelven globales en vez de por visitante.
-app.set('trust proxy', 1);
+// Detrás de proxies (nginx en Docker; Vercel + Render en producción): sin esto
+// express-rate-limit ve la IP del proxy para todos los clientes y los límites
+// se vuelven globales en vez de por visitante. Ver utils/trustProxy.ts.
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
 app.use(securityHeaders);
 app.use(cors({
@@ -47,6 +49,7 @@ app.use(cors({
   exposedHeaders: ['X-Refreshed-Token'],
 }));
 app.use(express.json());
+app.use('/api', noStoreByDefault);
 app.use('/api', mutationLimiter);
 
 app.use('/api/health', healthRouter);

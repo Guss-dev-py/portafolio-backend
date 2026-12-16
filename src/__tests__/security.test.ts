@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { securityHeaders, mutationLimiter } from '../middleware/security';
+import { securityHeaders, mutationLimiter, noStoreByDefault } from '../middleware/security';
 
 function makeApp() {
   const app = express();
@@ -40,5 +40,27 @@ describe('rate limit de mutaciones', () => {
 
     const get = await request(app).get('/api/thing');
     expect(get.headers['ratelimit-limit'] ?? get.headers['ratelimit']).toBeUndefined();
+  });
+});
+
+describe('caché de la API (Vercel cachea lo que el backend le diga)', () => {
+  function makeCacheApp() {
+    const app = express();
+    app.use('/api', noStoreByDefault);
+    app.get('/api/messages', (_req, res) => { res.json([]); });
+    app.get('/api/uploads/foto.webp', (_req, res) => {
+      res.set('Cache-Control', 'public, max-age=31536000, immutable').send('img');
+    });
+    return app;
+  }
+
+  it('por defecto ninguna respuesta de la API se guarda en un CDN', async () => {
+    const res = await request(makeCacheApp()).get('/api/messages');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('una ruta puede declarar su propia caché (las imágenes)', async () => {
+    const res = await request(makeCacheApp()).get('/api/uploads/foto.webp');
+    expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable');
   });
 });
