@@ -17,6 +17,18 @@ test.describe('Portfolio público', () => {
     await expect(page.getByRole('link', { name: /volver al inicio/i })).toBeVisible();
   });
 
+  test('una ruta inexistente bajo /admin responde 404 con su propia página', async ({ page }) => {
+    const res = await page.goto('/admin/no-existe');
+    expect(res!.status()).toBe(404);
+    await expect(page.getByRole('link', { name: /volver al inicio/i })).toBeVisible();
+  });
+
+  test('/admin/login responde 200 con X-Robots-Tag noindex', async ({ page }) => {
+    const res = await page.goto('/admin/login');
+    expect(res!.status()).toBe(200);
+    expect(res!.headers()['x-robots-tag']).toMatch(/noindex/i);
+  });
+
   test('la API de status responde y la terminal del hero la refleja', async ({ page }) => {
     const res = await page.request.get('/api/status');
     expect(res.ok()).toBeTruthy();
