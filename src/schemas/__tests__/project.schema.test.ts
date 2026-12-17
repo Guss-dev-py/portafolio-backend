@@ -5,7 +5,7 @@
  * Validates: Requirements 1.5, 1.10
  */
 
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import { projectSchema } from '../project.schema';
 
@@ -106,6 +106,40 @@ describe('Property 1 — Validación rechaza proyectos con campos inválidos', (
       }),
       { numRuns: 100 }
     );
+  });
+});
+
+describe('URLs de proyecto', () => {
+  for (const field of ['url', 'repoUrl', 'imageUrl'] as const) {
+    for (const value of ['javascript:alert(1)', 'ftp://x.com']) {
+      it(`rechaza ${value} en ${field}`, () => {
+        expect(projectSchema.safeParse({ ...validProject, [field]: value }).success).toBe(false);
+      });
+    }
+  }
+
+  it('acepta URLs HTTPS', () => {
+    expect(projectSchema.safeParse({
+      ...validProject,
+      url: 'https://example.com',
+      repoUrl: 'https://github.com/example/project',
+      imageUrl: 'https://example.com/image.png',
+    }).success).toBe(true);
+  });
+
+  it('acepta cadenas vacías en repoUrl e imageUrl', () => {
+    expect(projectSchema.safeParse({
+      ...validProject,
+      repoUrl: '',
+      imageUrl: '',
+    }).success).toBe(true);
+  });
+
+  it('acepta una imagen subida desde /api/uploads', () => {
+    expect(projectSchema.safeParse({
+      ...validProject,
+      imageUrl: '/api/uploads/foto.webp',
+    }).success).toBe(true);
   });
 });
 
